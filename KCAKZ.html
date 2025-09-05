@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keep Calm and Kill Zombies</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Press Start 2P', cursive;
+            font-size: 12px;
+            background-color: #1a1a1a;
+            color: #f0f0f0;
+            overflow: hidden; /* Prevents scrollbars from appearing */
+        }
+        canvas {
+            background-color: #323232; /* Dark grey background, same as Pygame version */
+            display: block;
+            border: 4px solid #f0f0f0;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            cursor: crosshair;
+        }
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;    
+            width: 90vw;
+            height: 90vh;
+        }
+        .ui-container {
+            color: white;
+            padding: 5px;
+            width: 1024px; /* Match canvas width */
+            box-sizing: border-box;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .health-bar-container {
+            width: 200px;
+            height: 25px;
+            background-color: #640000; /* HEALTH_BAR_BG_COLOR */
+            border: 2px solid #f0f0f0;
+            border-radius: 5px;
+        }
+        #health-bar {
+            width: 100%;
+            height: 100%;
+            background-color: #00ff00; /* HEALTH_BAR_COLOR */
+            border-radius: 3px;
+            transition: width 0.2s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <h1 class="text-3xl md:text-4xl mb-4 text-red-500">Keep Calm and Kill Zombies</h1>
+    
+    <div class="ui-container">
+        <div id="score" class="text-2xl">Score: 0</div>
+        <div class="health-bar-container">
+            <div id="health-bar"></div>
+        </div>
+    </div>
+    
+    <div class="game-container">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- 
+      --- AUDIO PLACEHOLDER ---
+      Replace 'your_song.mp3' with the actual path to your music file.
+      The 'loop' attribute will make it play continuously.
+    -->
+    <audio id="background-music" src="keep_calm_and_kill_zombies.mp3" loop></audio>
+    
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- 1. SETUP AND INITIALIZATION ---
+        const SCREEN_WIDTH = 1024;
+        const SCREEN_HEIGHT = 768;
+        canvas.width = SCREEN_WIDTH;
+        canvas.height = SCREEN_HEIGHT;
+        
+        // UI Elements
+        const scoreEl = document.getElementById('score');
+        const healthBarEl = document.getElementById('health-bar');
+
+        // Game State
+        let gameState = 'start'; // 'start', 'playing', 'gameOver', 'paused'
+        let gameScore = 0;
+        let lastTime = 0;
+        let isMouseDown = false;
+        let mousePos = { x: 0, y: 0 };
+
+
+        // --- 2. COLORS ---
+        const PLAYER_COLOR = '#009600';
+        const ZOMBIE_COLOR = '#960000';
+        const BULLET_COLOR = '#00ddff';
+        const zombieImg = new Image();
+        zombieImg.src = 'zombie_64.png';
+        const heroImg = new Image();
+        heroImg.src = 'hero-64.png';
+        const gunImg = new Image();
+        gunImg.src = 'lasergun-64.png';
+        
+        // --- 3. AUDIO ---
+        // You can create audio objects for sound effects like this:
+        const shootSound = new Audio('shoot.wav');
+        const zombieHitSound = new Audio('Explode.mp3');
+        // const playerHitSound = new Audio('player_hit.wav');
+        const backgroundMusic = document.getElementById('background-music');
+
+        // Player input state
+        const keys = {
+            w: false, a: false, s: false, d: false,
+            ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false
+        };
+
+        // --- 4. GAME CLASSES ---
+
+        class Player {
+            constructor() {
+                this.width = 40;
+                this.height = 40;
+                this.x = (SCREEN_WIDTH - this.width) / 2;
+                this.y = (SCREEN_HEIGHT - this.height) / 2;
+                this.speed = 5;
+                this.maxHealth = 100;
+                this.health = this.maxHealth;
+                this.shootDelay = 100; // ms
+                this.lastShotTime = 0;
+                this.dx = 0;
+                this.dy = 0;
+                this.walkTime = 0; // For wobble effect
+            }
+
+            update() {
+                let moved = false;
+                if (keys.w || keys.ArrowUp) { this.y -= this.speed; moved = true; }
+                if (keys.s || keys.ArrowDown) { this.y += this.speed; moved = true; }
+                if (keys.a || keys.ArrowLeft) { this.x -= this.speed; moved = true; }
+                if (keys.d || keys.ArrowRight) { this.x += this.speed; moved = true; }
+
+                // Keep player on screen
+                this.x = Math.max(0, Math.min(SCREEN_WIDTH - this.width, this.x));
+                this.y = Math.max(0, Math.min(SCREEN_HEIGHT - this.height, this.y));
+
+                // Advance walk timer if moving
+                if (moved) {
+                    this.walkTime += this.speed;
+                }
+            }
+
+            draw() {
+                // Wobble effect when moving
+                const walkSpeed = 0.15;
+                const maxTilt = Math.PI / 24;
+                const tilt = Math.sin(this.walkTime * walkSpeed) * maxTilt;
+
+                // Draw player
+                if (heroImg.complete) {
+                    ctx.save();
+                    ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                    ctx.rotate(tilt);
+                    ctx.drawImage(heroImg, -32, -32, 64, 64);
+                    ctx.restore();
+                } else {
+                    ctx.fillStyle = PLAYER_COLOR;
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                }
+
+                // Draw gun following mouse
+                if (gunImg.complete) {
+                    // Player center
+                    const px = this.x + this.width / 2;
+                    const py = this.y + this.height * 0.25;
+                    // Angle from player to mouse
+                    const dx = mousePos.x - px;
+                    const dy = mousePos.y - py;
+                    const angle = Math.atan2(dy, dx);
+
+                    ctx.save();
+                    ctx.translate(px, py);
+                    ctx.rotate(angle);
+
+                    // Flip horizontally so gun points right instead of left
+                    ctx.scale(-1, 1)
+                    if (angle > 1.5708 || angle < -1.5708) ctx.scale(1, -1);
+
+                    // Draw so the RIGHT end of the gun is at the player's center
+                    // gunImg is 64x32, so -64 puts the right end at (0,0), -16 centers vertically
+                    ctx.drawImage(gunImg, -54, -16, 64, 32);
+
+                    ctx.restore();
+                }
+            }
+            
+            shoot(targetPos) {
+                const now = Date.now();
+                if (now - this.lastShotTime > this.shootDelay) {
+                    this.lastShotTime = now;
+
+                    // Player center (where gun rotates)
+                    const px = this.x + this.width / 2;
+                    const py = this.y + this.height * 0.25;
+
+                    // Angle from player to mouse
+                    const dx = mousePos.x - px;
+                    const dy = mousePos.y - py;
+                    const angle = Math.atan2(dy, dx);
+
+                    // Gun barrel offset (distance from center to barrel end)
+                    const gunLength = 32; // Adjust for your sprite
+                    let bx, by;
+
+                    bx = px + Math.cos(angle) * gunLength;
+                    by = py + Math.sin(angle) * gunLength;
+
+                    const startPos = { x: bx, y: by };
+                    bullets.push(new Bullet(startPos, targetPos));
+
+                    // Play shoot sound instantly by creating a new Audio object
+                    const rapidShootSound = new Audio('shoot.wav');
+                    rapidShootSound.volume = 0.7;
+                    rapidShootSound.play();
+                }
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                this.health = Math.max(0, this.health);
+                // Update health bar UI
+                healthBarEl.style.width = `${(this.health / this.maxHealth) * 100}%`;
+                // playerHitSound.play();
+            }
+        }
+
+        function mutateGene(value, min, max, mutationRate = 0.1) {
+            if (Math.random() < mutationRate) {
+                let mutation = (Math.random() - 0.5) * (max - min) * 0.1;
+                let mutated = Math.max(min, Math.min(max, value + mutation));
+                return mutated;
+            }
+            return value;
+        }
+
+        // Default gene pool for first zombies
+        let zombieGenePool = [
+            { speed: 3, predictionStrength: 0.5, memoryLength: 5 }
+        ];
+
+        // Track player movement history
+        let playerHistory = [];
+
+        class Zombie {
+            constructor(player, genes = null) {
+                this.radius = 15;
+                this.player = player;
+                this.offsetx = (Math.random() * 20) - 10;
+                this.offsety = (Math.random() * 20) - 10;
+                this.vx = 0;
+                this.vy = 0;
+                // --- GENETIC STRATEGY ---
+                if (genes) {
+                    this.genes = { ...genes };
+                } else {
+                    let parent = zombieGenePool[Math.floor(Math.random() * zombieGenePool.length)];
+                    this.genes = {
+                        speed: mutateGene(parent.speed, 1, 5),
+                        predictionStrength: mutateGene(parent.predictionStrength, 0, 1),
+                        memoryLength: Math.round(mutateGene(parent.memoryLength, 2, 20))
+                    };
+                }
+                this.speed = this.genes.speed;
+                this.closestDist = Infinity;
+
+                // Spawn randomly off-screen
+                const spawnSide = Math.floor(Math.random() * 4);
+                if (spawnSide === 0) { this.x = Math.random() * SCREEN_WIDTH; this.y = -this.radius; }
+                else if (spawnSide === 1) { this.x = Math.random() * SCREEN_WIDTH; this.y = SCREEN_HEIGHT + this.radius; }
+                else if (spawnSide === 2) { this.x = -this.radius; this.y = Math.random() * SCREEN_HEIGHT; }
+                else { this.x = SCREEN_WIDTH + this.radius; this.y = Math.random() * SCREEN_HEIGHT; }
+            }
+
+            update(zombies) {
+                // --- Boid Parameters ---
+                const neighborDist = 240;
+                const separationWeight = 16.0;
+                const alignmentWeight = 4.0;
+                const cohesionWeight = 1.0;
+                const chaseWeight = 0.1;
+                const inertia = 0.97; // 0.0 = no inertia, 1.0 = full inertia
+
+                let separation = {x: 0, y: 0};
+                let alignment = {x: 0, y: 0};
+                let cohesion = {x: 0, y: 0};
+                let count = 0;
+
+                for (let other of zombies) {
+                    if (other === this) continue;
+                    const dx = other.x - this.x;
+                    const dy = other.y - this.y;
+                    const dist = Math.hypot(dx, dy);
+
+                    if (dist < neighborDist) {
+                        separation.x -= dx / (dist);
+                        separation.y -= dy / (dist);
+
+                        alignment.x += other.vx || 0;
+                        alignment.y += other.vy || 0;
+
+                        cohesion.x += other.x;
+                        cohesion.y += other.y;
+
+                        count++;
+                    }
+                }
+
+                if (count > 0) {
+                    alignment.x /= count;
+                    alignment.y /= count;
+
+                    cohesion.x = (cohesion.x / count - this.x);
+                    cohesion.y = (cohesion.y / count - this.y);
+                }
+
+                // Chase player
+                const playerCenterX = this.player.x + (this.player.width / 2) + this.offsetx;
+                const playerCenterY = this.player.y + (this.player.height / 2) + this.offsety;
+                const chase = {
+                    x: playerCenterX - this.x,
+                    y: playerCenterY - this.y
+                };
+
+                // Combine all behaviors
+                let desiredVx = separation.x * separationWeight +
+                                alignment.x * alignmentWeight +
+                                cohesion.x * cohesionWeight +
+                                chase.x * chaseWeight;
+                let desiredVy = separation.y * separationWeight +
+                                alignment.y * alignmentWeight +
+                                cohesion.y * cohesionWeight +
+                                chase.y * chaseWeight;
+
+                // Normalize desired velocity
+                const mag = Math.hypot(desiredVx, desiredVy);
+                if (mag > 0) {
+                    desiredVx = (desiredVx / mag) * this.speed;
+                    desiredVy = (desiredVy / mag) * this.speed;
+                }
+
+                // Apply inertia: blend previous velocity with desired velocity
+                this.vx = this.vx * inertia + desiredVx * (1 - inertia);
+                this.vy = this.vy * inertia + desiredVy * (1 - inertia);
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Track closest approach for evolution
+                const distToPlayer = Math.hypot(chase.x, chase.y);
+                if (distToPlayer < this.closestDist) this.closestDist = distToPlayer;
+            }
+
+            draw() {
+                // Calculate a "walk" angle using time and position for a lurching effect
+                const walkSpeed = 0.02; // Adjust for faster/slower tilt
+                const maxTilt = Math.PI / 20; // Max tilt in radians (~18 degrees)
+                const time = performance.now();
+                // You can use this.x or this.y or both for phase offset
+                const tilt = Math.sin(time * walkSpeed + this.x * 0.05) * maxTilt;
+
+                if (zombieImg.complete) {
+                    ctx.save();
+                    ctx.translate(this.x, this.y);
+                    ctx.rotate(tilt);
+                    ctx.drawImage(zombieImg, -32, -32, 64, 64);
+                    ctx.restore();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = ZOMBIE_COLOR;
+                    ctx.fill();
+                    ctx.closePath();
+                }
+            }
+        }
+
+        class Bullet {
+            constructor(startPos, targetPos) {
+                this.width = 7;
+                this.height = 7;
+                this.x = startPos.x - this.width / 2;
+                this.y = startPos.y - this.height / 2;
+                
+                const dx = targetPos.x - startPos.x;
+                const dy = targetPos.y - startPos.y;
+                const dist = Math.hypot(dx, dy);
+                
+                this.speed = 10;
+                this.velX = dist > 0 ? (dx / dist) * this.speed : 0;
+                this.velY = dist > 0 ? (dy / dist) * this.speed : -this.speed;
+            }
+
+            update() {
+                this.x += this.velX;
+                this.y += this.velY;
+            }
+
+            draw() {
+                 // --- BULLET ASSET ---
+                ctx.fillStyle = BULLET_COLOR;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        // --- 5. GAME SETUP ---
+        let player;
+        let zombies;
+        let bullets;
+        let zombieSpawnTimer;
+        let zombieSpawnDelayInitial;
+        let zombieSpawnDelay;
+        
+        function resetGame() {
+            player = new Player();
+            zombies = [];
+            bullets = [];
+            
+            gameScore = 0;
+            scoreEl.textContent = `Score: ${gameScore}`;
+            healthBarEl.style.width = '100%';
+
+            zombieSpawnTimer = 0;
+            zombieSpawnDelayInitial = 1000; // ms
+            zombieSpawnDelay = zombieSpawnDelayInitial;
+            gameState = 'playing';
+        }
+
+        function getMousePos(canvas, evt) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: evt.clientX - rect.left,
+                y: evt.clientY - rect.top
+            };
+        }
+        
+        // --- Event Listeners ---
+        window.addEventListener('keydown', e => { 
+            if (e.key in keys) keys[e.key] = true; 
+            
+            // --- PAUSE LOGIC ---
+            if (e.key === ' ' && (gameState === 'playing' || gameState === 'paused')) {
+                e.preventDefault(); // Prevents spacebar from scrolling the page
+                if (gameState === 'playing') {
+                    gameState = 'paused';
+                    backgroundMusic.pause();
+                    drawPauseScreen(); // Draw the pause screen immediately
+                } else if (gameState === 'paused') {
+                    gameState = 'playing';
+                    backgroundMusic.play().catch(error => console.log("Audio playback failed:", error));
+                    // Reset lastTime to avoid a huge jump in deltaTime when unpausing
+                    lastTime = performance.now(); 
+                    requestAnimationFrame(gameLoop); // Restart the game loop
+                }
+            }
+        });
+        window.addEventListener('keyup', e => { if (e.key in keys) keys[e.key] = false; });
+        
+        canvas.addEventListener('mousedown', e => {
+            if (gameState === 'playing') {
+                isMouseDown = true;
+                mousePos = getMousePos(canvas, e);
+            } else if (gameState === 'start' || gameState === 'gameOver') {
+                 // Try to play music on first interaction
+                if (backgroundMusic.paused) {
+                    backgroundMusic.play().catch(error => console.log("Audio playback failed:", error));
+                }
+                resetGame();
+                // Set lastTime when the game starts for the first time
+                lastTime = performance.now();
+                requestAnimationFrame(gameLoop);
+            }
+        });
+
+        canvas.addEventListener('mouseup', e => {
+            isMouseDown = false;
+        });
+
+        canvas.addEventListener('mousemove', e => {
+            mousePos = getMousePos(canvas, e);
+        });
+
+        // --- 6. MAIN GAME LOOP ---
+        function gameLoop(timestamp) {
+            // The loop will now stop if paused
+            if (gameState !== 'playing') return;
+
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            // --- Game Logic / Updates ---
+            if (isMouseDown) {
+                player.shoot(mousePos);
+            }
+            player.update();
+            bullets.forEach(b => b.update());
+            zombies.forEach(z => z.update(zombies));
+            
+            // --- Procedural Difficulty ---
+            zombieSpawnTimer += deltaTime;
+            if (zombieSpawnTimer > zombieSpawnDelay) {
+                zombieSpawnTimer = 0;
+
+                // --- EVOLUTIONARY SPAWN ---
+                // After first wave, use weighted gene selection
+                let genes = null;
+                if (zombieGenePool.length > 0 && zombies.length > 0) {
+                    // Calculate fitness for previous zombies
+                    let fitnesses = zombies.map(z => 1 / (z.closestDist + 1));
+                    let totalFitness = fitnesses.reduce((a, b) => a + b, 0);
+                    let pick = Math.random() * totalFitness;
+                    let sum = 0, idx = 0;
+                    for (; idx < zombies.length; idx++) {
+                        sum += fitnesses[idx];
+                        if (sum >= pick) break;
+                    }
+                    genes = zombies[idx] ? zombies[idx].genes : null;
+                }
+                zombies.push(new Zombie(player, genes));
+
+                if (zombieSpawnDelay > 100) {
+                    zombieSpawnDelay = zombieSpawnDelayInitial * 1/(Math.pow(1.005, gameScore * 0.1));
+                }
+            }
+
+            // Track player history for prediction
+            playerHistory.push({
+                x: player.x + player.width / 2,
+                y: player.y + player.height / 2
+            });
+            if (playerHistory.length > 30) playerHistory.shift(); // Keep last 30 positions
+
+
+            // --- Collision Detection ---
+            // Bullets hitting zombies
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                let hit = false;
+                for (let j = zombies.length - 1; j >= 0; j--) {
+                    const zombie = zombies[j];
+                    const dx = zombie.x - (bullet.x + bullet.width / 2);
+                    const dy = zombie.y - (bullet.y + bullet.height / 2);
+                    const distance = Math.hypot(dx, dy);
+                    if (distance < zombie.radius + bullet.width/2) {
+                        // --- Save genes for next generation ---
+                        zombieGenePool.push(zombie.genes);
+                        zombies.splice(j, 1);
+                        hit = true;
+                        gameScore += 10;
+                        scoreEl.textContent = `Score: ${gameScore}`;
+                        // Play zombie hit sound instantly and allow overlap
+                        const rapidZombieHitSound = new Audio('Explode.mp3');
+                        rapidZombieHitSound.volume = 0.7; // Optional: adjust volume
+                        rapidZombieHitSound.play();
+                        break; 
+                    }
+                }
+                if (hit || bullet.x < -10 || bullet.x > SCREEN_WIDTH+10 || bullet.y < -10 || bullet.y > SCREEN_HEIGHT+10) {
+                    bullets.splice(i, 1);
+                }
+            }
+            
+            // Zombies hitting player
+            for (let i = zombies.length - 1; i >= 0; i--) {
+                const zombie = zombies[i];
+                const dx = (player.x + player.width/2) - zombie.x;
+                const dy = (player.y + player.height/2) - zombie.y;
+                const distance = Math.hypot(dx, dy);
+                if (distance < zombie.radius + player.width/2) {
+                    zombies.splice(i, 1);
+                    player.takeDamage(20);
+                    if (player.health <= 0) {
+                        gameState = 'gameOver';
+                        break;
+                    }
+                }
+            }
+            
+            // --- Drawing / Rendering ---
+            ctx.clearRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+            
+            bullets.forEach(b => b.draw());
+            player.draw();
+            zombies.forEach(z => z.draw());
+            
+            // --- Next Frame ---
+            if (gameState === 'playing') {
+                requestAnimationFrame(gameLoop);
+            } else if (gameState === 'gameOver') {
+                drawGameOver();
+            }
+        }
+        
+        function drawStartScreen() {
+            ctx.clearRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0,0, SCREEN_WIDTH, SCREEN_HEIGHT);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.font = '48px "Press Start 2P"';
+            ctx.fillText('CLICK TO START', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
+            ctx.font = '24px "Press Start 2P"';
+            ctx.fillText('Use WASD/Arrows to Move, Mouse to Shoot', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 60);
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0,0, SCREEN_WIDTH, SCREEN_HEIGHT);
+            ctx.fillStyle = ZOMBIE_COLOR;
+            ctx.textAlign = 'center';
+            ctx.font = '64px "Press Start 2P"';
+            ctx.fillText('GAME OVER', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 50);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '24px "Press Start 2P"';
+            ctx.fillText('Click to Restart', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 20);
+        }
+        
+        function drawPauseScreen() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0,0, SCREEN_WIDTH, SCREEN_HEIGHT);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.font = '64px "Press Start 2P"';
+            ctx.fillText('PAUSED', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 50);
+            ctx.font = '24px "Press Start 2P"';
+            ctx.fillText('Press Space to Resume', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 20);
+        }
+
+        // Initial draw
+        window.onload = () => {
+             drawStartScreen();
+        };
+
+    </script>
+</body>
+</html>
+

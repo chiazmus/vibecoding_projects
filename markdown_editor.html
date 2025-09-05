@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Editor</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Marked.js for Markdown to HTML conversion -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- Google Fonts for the UI -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        /* Basic styling for the editor and preview panes */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #editor, #preview {
+            height: calc(100vh - 100px); /* Adjust height based on header */
+            overflow-y: auto;
+            border-radius: 0.5rem;
+        }
+        /* Styling for the rendered markdown in the preview pane */
+        #preview h1, #preview h2, #preview h3 {
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.5rem;
+            margin-top: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        #preview h1 { font-size: 2.25rem; line-height: 2.5rem; font-weight: 700; }
+        #preview h2 { font-size: 1.875rem; line-height: 2.25rem; font-weight: 600; }
+        #preview h3 { font-size: 1.5rem; line-height: 2rem; font-weight: 500; }
+        #preview p { margin-bottom: 1rem; line-height: 1.75; }
+        #preview a { color: #3b82f6; text-decoration: underline; }
+        #preview ul { list-style-type: disc; margin-left: 1.5rem; margin-bottom: 1rem; }
+        #preview ol { list-style-type: decimal; margin-left: 1.5rem; margin-bottom: 1rem; }
+        #preview blockquote {
+            border-left: 4px solid #9ca3af;
+            padding-left: 1rem;
+            margin: 1rem 0;
+            color: #6b7280;
+            font-style: italic;
+        }
+        #preview code {
+            background-color: #f3f4f6;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.25rem;
+            font-family: monospace;
+        }
+        #preview pre {
+            background-color: #1f2937;
+            color: #f9fafb;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            overflow-x: auto;
+            margin-bottom: 1rem;
+        }
+        #preview pre code {
+            background-color: transparent;
+            padding: 0;
+        }
+        #preview table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1rem;
+        }
+        #preview th, #preview td {
+            border: 1px solid #d1d5db;
+            padding: 0.75rem;
+        }
+        #preview th {
+            background-color: #f9fafb;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+
+    <div class="flex flex-col h-screen">
+        <!-- Header/Toolbar -->
+        <header class="bg-white dark:bg-gray-800 shadow-md p-3 flex flex-wrap items-center justify-between gap-4">
+            <h1 class="text-xl font-bold text-gray-800 dark:text-white">Markdown Editor</h1>
+
+            <!-- Font Controls -->
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <div class="flex items-center gap-2">
+                    <label for="font-input" class="text-sm font-medium">Google Font:</label>
+                    <input type="text" id="font-input" placeholder="e.g., Roboto" class="w-40 px-3 py-1.5 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex items-center gap-2">
+                    <label for="font-size-input" class="text-sm font-medium">Size (px):</label>
+                    <input type="number" id="font-size-input" value="16" min="8" max="72" class="w-20 px-3 py-1.5 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex items-center gap-3">
+                <button id="save-button" class="px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors">
+                    Save File
+                </button>
+                <button id="load-button" class="px-4 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-75 transition-colors">
+                    Load File
+                </button>
+                <input type="file" id="file-input" class="hidden" accept=".md,.txt">
+            </div>
+        </header>
+
+        <!-- Main Content: Editor and Preview Panes -->
+        <main class="flex-grow grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
+            <!-- Markdown Editor -->
+            <div class="w-full h-full">
+                <textarea id="editor" class="w-full p-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500" spellcheck="false"></textarea>
+            </div>
+
+            <!-- Live Preview -->
+            <div class="w-full h-full">
+                <div id="preview" class="p-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm"></div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const editor = document.getElementById('editor');
+        const preview = document.getElementById('preview');
+        const fontInput = document.getElementById('font-input');
+        const fontSizeInput = document.getElementById('font-size-input');
+        const saveButton = document.getElementById('save-button');
+        const loadButton = document.getElementById('load-button');
+        const fileInput = document.getElementById('file-input');
+
+        // Initial content for the editor
+        const initialContent = `# Welcome to your Markdown Editor!
+
+## Features
+- **Live Preview**: See your rendered markdown in real-time.
+- **Google Fonts**: Type any Google Font name in the input above to change the preview's style. Try "Lobster" or "Source Code Pro"!
+- **Save & Load**: Save your work as a \`.md\` file or load a local file to continue editing.
+
+### How to use
+1. Write your markdown text in this panel (left).
+2. See the result in the preview panel (right).
+3. Use the controls in the header to manage files and fonts.
+
+> This is a blockquote. You can use it to highlight important information.
+
+\`\`\`javascript
+// You can even have code blocks!
+function greet() {
+  console.log("Hello, World!");
+}
+\`\`\`
+`;
+
+        // Function to update the preview pane
+        function updatePreview() {
+            const markdownText = editor.value;
+            preview.innerHTML = marked.parse(markdownText);
+        }
+        
+        // Function to update the font of the preview pane
+        function updateFont() {
+            const fontName = fontInput.value.trim();
+            if (fontName) {
+                // Remove existing font link if any
+                const existingLink = document.getElementById('google-font-link');
+                if (existingLink) {
+                    existingLink.remove();
+                }
+
+                // Create and append new font link
+                const fontUrl = `https://fonts.googleapis.com/css2?family=${fontName.replace(/ /g, '+')}&display=swap`;
+                const link = document.createElement('link');
+                link.id = 'google-font-link';
+                link.rel = 'stylesheet';
+                link.href = fontUrl;
+                document.head.appendChild(link);
+
+                // Apply the font to the preview element
+                preview.style.fontFamily = `'${fontName}', sans-serif`;
+            } else {
+                 // Revert to default if input is empty
+                 preview.style.fontFamily = '';
+            }
+        }
+
+        // Function to update the font size of the preview pane
+        function updateFontSize() {
+            const fontSize = fontSizeInput.value;
+            if (fontSize) {
+                preview.style.fontSize = `${fontSize}px`;
+            } else {
+                // Revert to default if input is empty
+                preview.style.fontSize = ''; 
+            }
+        }
+
+
+        // --- Event Listeners ---
+
+        // Update preview on editor input
+        editor.addEventListener('input', updatePreview);
+
+        // Update font on font input change (using 'keyup' for real-time feedback)
+        fontInput.addEventListener('keyup', (event) => {
+            if (event.key === 'Enter') {
+                updateFont();
+            }
+        });
+
+        // Update font size on input change
+        fontSizeInput.addEventListener('input', updateFontSize);
+
+        // Save file functionality
+        saveButton.addEventListener('click', () => {
+            const content = editor.value;
+            const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'markdown.md';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        // Trigger file input when load button is clicked
+        loadButton.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        // Load file content into editor
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) {
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                editor.value = e.target.result;
+                updatePreview(); // Update preview after loading
+            };
+            reader.readAsText(file);
+            // Reset file input to allow loading the same file again
+            event.target.value = '';
+        });
+
+        // --- Initial Load ---
+        editor.value = initialContent;
+        updatePreview();
+        // Set a default font for the preview on load
+        fontInput.value = 'Inter';
+        updateFont();
+        updateFontSize();
+
+    </script>
+</body>
+</html>
